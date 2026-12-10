@@ -13,7 +13,9 @@ use crate::pad::Pad;
 use crate::sensors::Sensors;
 
 /// (temperature °C, fan %) control points, linearly interpolated and clamped at the ends.
-const CURVE: [(f32, u8); 5] = [(55.0, 20), (65.0, 35), (75.0, 55), (85.0, 80), (92.0, 100)];
+/// Idle temperatures sit below the first point, so the pad is silent until the
+/// machine is actually working.
+const CURVE: [(f32, u8); 5] = [(60.0, 0), (70.0, 25), (80.0, 50), (88.0, 80), (95.0, 100)];
 const DEADBAND_PCT: u8 = 8;
 const SMOOTHING: f32 = 0.3;
 
