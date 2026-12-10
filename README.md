@@ -39,8 +39,11 @@ rather than everything.
 Neither hwmon chip publishes a `crit` and the ACPI thermal trips are placeholders
 (170/160 °C), so the first two are constants; only the discrete card is asked.
 
-The curve runs from 100 rpm at 55 % of the limit to 2800 rpm at 100 %, weighted
-towards quiet. Three things keep it from reacting to noise: the load is smoothed with
+Each component then gets its own curve. The pad sits under the machine and moves very
+little air through the CPU heatsink — measured here, the package holds about 98 °C with
+the pad switched off — so CPU heat is capped at 1800 rpm however hot the package gets.
+The discrete GPU, which the pad does help, gets the full 100-2800 rpm range. Both
+curves are weighted towards quiet. Three things keep it from reacting to noise: the load is smoothed with
 a 45 s time constant rising and 20 s falling, the resulting target is slew-limited to
 100 rpm/s, and falls smaller than 200 rpm are ignored. A one-second spike moves the
 fan by a couple of hundred rpm at most.

@@ -80,7 +80,7 @@ impl Sensors {
         })
     }
 
-    fn readings(&mut self) -> Vec<Reading> {
+    pub fn readings(&mut self) -> Vec<Reading> {
         let mut readings = Vec::new();
         if let Some(temp) = read_millidegrees(self.cpu.as_deref()) {
             readings.push(Reading {
@@ -104,13 +104,6 @@ impl Sensors {
             });
         }
         readings
-    }
-
-    /// The sensor closest to its limit, which is what the curve tracks.
-    pub fn hottest(&mut self) -> Option<Reading> {
-        self.readings()
-            .into_iter()
-            .max_by(|a, b| a.fraction().total_cmp(&b.fraction()))
     }
 
     fn nvidia(&mut self) -> Option<(f32, f32)> {

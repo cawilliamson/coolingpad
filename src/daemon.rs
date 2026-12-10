@@ -1,9 +1,15 @@
 //! Temperature-driven fan curve.
 //!
-//! The temperature is smoothed before it reaches the curve, and the resulting rpm is
+//! The temperature is smoothed before it reaches a curve, and the resulting rpm is
 //! slew-limited, so a one-second spike cannot walk the fan up to full speed. Falling
 //! is gated by `DEADBAND_RPM` as well, so the fan doesn't hunt around a threshold.
+//!
+//! Each component has its own curve. The pad sits under the machine and moves very
+//! little air through the CPU heatsink — measured, the package holds ~98 °C with the
+//! pad off — so CPU heat is capped well below the fan's ceiling. The discrete GPU is
+//! the part the pad actually helps, and gets the full range.
 
+use std::collections::HashMap;
 use std::io;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -20,10 +26,16 @@ const RPM_PER_PERCENT: f32 = 25.0;
 const RPM_AT_ZERO: f32 = 300.0;
 
 /// (fraction of the component's thermal limit, fan rpm) control points, linearly
-/// interpolated and clamped at the ends. 1.0 is the point the silicon throttles at, so
-/// the fan only reaches full speed there. Weighted towards quiet: the fan stays near
-/// idle until a component is well into its margin.
-const CURVE: [(f32, u16); 5] = [
+/// interpolated and clamped at the ends. 1.0 is the point the silicon throttles at.
+const CPU_CURVE: [(f32, u16); 5] = [
+    (0.55, 100),
+    (0.70, 600),
+    (0.80, 1000),
+    (0.90, 1400),
+    (1.00, 1800),
+];
+
+const GPU_CURVE: [(f32, u16); 5] = [
     (0.55, 100),
     (0.70, 600),
     (0.80, 1200),
@@ -55,6 +67,14 @@ pub fn percent_for_rpm(rpm: u16) -> u8 {
         .round() as u8
 }
 
+fn curve_for(source: &str) -> &'static [(f32, u16)] {
+    if source == "cpu" {
+        &CPU_CURVE
+    } else {
+        &GPU_CURVE
+    }
+}
+
 pub struct Daemon {
     pub dry_run: bool,
     pub poll: Duration,
@@ -64,7 +84,7 @@ impl Daemon {
     pub fn run(&self, stop: &dyn Fn() -> bool) -> io::Result<()> {
         let mut sensors = Sensors::discover()?;
         let mut pad: Option<Pad> = None;
-        let mut smoothed: Option<f32> = None;
+        let mut smoothed: HashMap<&'static str, f32> = HashMap::new();
         let mut current: Option<u16> = None;
         let mut last = Instant::now();
 
@@ -74,21 +94,30 @@ impl Daemon {
             let elapsed = last.elapsed().as_secs_f32().clamp(0.1, 60.0);
             last = Instant::now();
 
-            let Some(reading) = sensors.hottest() else {
+            let readings = sensors.readings();
+            if readings.is_empty() {
                 sleep(self.poll);
                 continue;
-            };
-            let raw = reading.fraction();
+            }
 
-            let tau = match smoothed {
-                Some(previous) if raw < previous => TAU_FALL,
-                _ => TAU_RISE,
-            };
-            let weight = 1.0 - (-elapsed / tau).exp();
-            let load = smoothed.map_or(raw, |previous| previous + weight * (raw - previous));
-            smoothed = Some(load);
+            // each component is smoothed on its own, so a sensor becoming the hottest
+            // doesn't step the curve
+            let mut wanted: u16 = 0;
+            let mut trace = String::new();
+            for reading in &readings {
+                let raw = reading.fraction();
+                let previous = smoothed.get(reading.source).copied();
+                let tau = match previous {
+                    Some(previous) if raw < previous => TAU_FALL,
+                    _ => TAU_RISE,
+                };
+                let weight = 1.0 - (-elapsed / tau).exp();
+                let load = previous.map_or(raw, |previous| previous + weight * (raw - previous));
+                smoothed.insert(reading.source, load);
+                wanted = wanted.max(target_rpm(curve_for(reading.source), load));
+                trace.push_str(&format!("{} {:.2}->{:.2} ", reading.source, raw, load));
+            }
 
-            let wanted = target_rpm(load);
             let held = match current {
                 Some(previous) if wanted < previous && previous - wanted < DEADBAND_RPM => previous,
                 _ => wanted,
@@ -104,10 +133,7 @@ impl Daemon {
             let percent = percent_for_rpm(target);
 
             if self.dry_run {
-                println!(
-                    "{} {:5.1} °C / {:5.1} °C = {:4.2} -> {:4.2} -> {target} rpm ({percent} %)",
-                    reading.source, reading.temp, reading.limit, raw, load
-                );
+                println!("{trace}-> {target} rpm ({percent} %)");
                 current = Some(target);
                 sleep(self.poll);
                 continue;
@@ -149,15 +175,15 @@ impl Daemon {
     }
 }
 
-fn target_rpm(load: f32) -> u16 {
-    let (first, last) = (CURVE[0], CURVE[CURVE.len() - 1]);
+fn target_rpm(curve: &[(f32, u16)], load: f32) -> u16 {
+    let (first, last) = (curve[0], curve[curve.len() - 1]);
     if load <= first.0 {
         return first.1;
     }
     if load >= last.0 {
         return last.1;
     }
-    for (a, b) in CURVE.iter().zip(CURVE.iter().skip(1)) {
+    for (a, b) in curve.iter().zip(curve.iter().skip(1)) {
         if load <= b.0 {
             let fraction = (load - a.0) / (b.0 - a.0);
             return (f32::from(a.1) + f32::from(b.1 - a.1) * fraction).round() as u16;
