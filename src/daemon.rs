@@ -19,15 +19,16 @@ use crate::sensors::Sensors;
 const RPM_PER_PERCENT: f32 = 25.0;
 const RPM_AT_ZERO: f32 = 300.0;
 
-/// (temperature °C, fan rpm) control points, linearly interpolated and clamped at the
-/// ends. Weighted towards quiet: the fan stays near idle until the package is
-/// genuinely hot.
+/// (fraction of the component's thermal limit, fan rpm) control points, linearly
+/// interpolated and clamped at the ends. 1.0 is the point the silicon throttles at, so
+/// the fan only reaches full speed there. Weighted towards quiet: the fan stays near
+/// idle until a component is well into its margin.
 const CURVE: [(f32, u16); 5] = [
-    (55.0, 100),
-    (70.0, 600),
-    (80.0, 1200),
-    (88.0, 2000),
-    (95.0, 2800),
+    (0.55, 100),
+    (0.70, 600),
+    (0.80, 1200),
+    (0.90, 2000),
+    (1.00, 2800),
 ];
 
 /// Smoothing time constants in seconds. Rising is deliberately much slower than
@@ -73,20 +74,21 @@ impl Daemon {
             let elapsed = last.elapsed().as_secs_f32().clamp(0.1, 60.0);
             last = Instant::now();
 
-            let Some(raw) = sensors.hottest() else {
+            let Some(reading) = sensors.hottest() else {
                 sleep(self.poll);
                 continue;
             };
+            let raw = reading.fraction();
 
             let tau = match smoothed {
                 Some(previous) if raw < previous => TAU_FALL,
                 _ => TAU_RISE,
             };
             let weight = 1.0 - (-elapsed / tau).exp();
-            let temp = smoothed.map_or(raw, |previous| previous + weight * (raw - previous));
-            smoothed = Some(temp);
+            let load = smoothed.map_or(raw, |previous| previous + weight * (raw - previous));
+            smoothed = Some(load);
 
-            let wanted = target_rpm(temp);
+            let wanted = target_rpm(load);
             let held = match current {
                 Some(previous) if wanted < previous && previous - wanted < DEADBAND_RPM => previous,
                 _ => wanted,
@@ -102,7 +104,10 @@ impl Daemon {
             let percent = percent_for_rpm(target);
 
             if self.dry_run {
-                println!("{raw:5.1} °C -> {temp:5.1} °C -> {target} rpm ({percent} %)");
+                println!(
+                    "{} {:5.1} °C / {:5.1} °C = {:4.2} -> {:4.2} -> {target} rpm ({percent} %)",
+                    reading.source, reading.temp, reading.limit, raw, load
+                );
                 current = Some(target);
                 sleep(self.poll);
                 continue;
@@ -144,17 +149,17 @@ impl Daemon {
     }
 }
 
-fn target_rpm(temp: f32) -> u16 {
+fn target_rpm(load: f32) -> u16 {
     let (first, last) = (CURVE[0], CURVE[CURVE.len() - 1]);
-    if temp <= first.0 {
+    if load <= first.0 {
         return first.1;
     }
-    if temp >= last.0 {
+    if load >= last.0 {
         return last.1;
     }
     for (a, b) in CURVE.iter().zip(CURVE.iter().skip(1)) {
-        if temp <= b.0 {
-            let fraction = (temp - a.0) / (b.0 - a.0);
+        if load <= b.0 {
+            let fraction = (load - a.0) / (b.0 - a.0);
             return (f32::from(a.1) + f32::from(b.1 - a.1) * fraction).round() as u16;
         }
     }

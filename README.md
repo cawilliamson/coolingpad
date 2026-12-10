@@ -24,12 +24,26 @@ cargo build --release
 ./target/release/coolingpad status       # read the pad, no writes
 ```
 
-The daemon drives the fan from the hottest readable sensor. The curve runs from
-100 rpm at 55 °C to 2800 rpm at 95 °C, weighted towards quiet. Three things keep it
-from reacting to noise: the temperature is smoothed with a 45 s time constant rising
-and 20 s falling, the resulting target is slew-limited to 100 rpm/s, and falls smaller
-than 200 rpm are ignored. A one-second spike moves the fan by a couple of hundred rpm
-at most.
+The daemon drives the fan from whichever component is closest to its thermal limit,
+not from a raw temperature: each sensor is normalised against the point the silicon
+throttles at, and the curve maps that fraction to fan speed. Full speed is only
+reached at the limit itself, so a package sitting at 95 % of its limit gets 85 % fan
+rather than everything.
+
+| component | limit | source |
+| --- | --- | --- |
+| CPU package (`k10temp` `Tctl`) | 100 °C | Tjmax AMD specifies for the Ryzen AI 9 HX 370 |
+| Integrated GPU (`amdgpu` `edge`) | 100 °C | same die, same Tjmax |
+| Discrete GPU | queried | the card's `GPU Target Temperature Specification` (87 °C here) |
+
+Neither hwmon chip publishes a `crit` and the ACPI thermal trips are placeholders
+(170/160 °C), so the first two are constants; only the discrete card is asked.
+
+The curve runs from 100 rpm at 55 % of the limit to 2800 rpm at 100 %, weighted
+towards quiet. Three things keep it from reacting to noise: the load is smoothed with
+a 45 s time constant rising and 20 s falling, the resulting target is slew-limited to
+100 rpm/s, and falls smaller than 200 rpm are ignored. A one-second spike moves the
+fan by a couple of hundred rpm at most.
 
 The discrete GPU is polled through `nvidia-smi` at most every 10 s, since the call
 wakes the card. The daemon takes software control of the pad and hands it back on
@@ -82,5 +96,6 @@ builder. This crate is an independent reimplementation.
 ## Caveats
 
 Tested against one pad, on one machine, reporting version `V1626154887`. The percent
-to rpm fit is measured at two points and interpolated, and the lighting bytes are only
-partly decoded — nothing here sets them.
+to rpm fit is measured at two points and interpolated, the thermal limits in
+`src/sensors.rs` are per-part constants, and the lighting bytes are only partly
+decoded — nothing here sets them.
