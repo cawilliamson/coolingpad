@@ -89,8 +89,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
 fn describe(status: &pad::Status) -> String {
     format!(
-        "speed {}% ({} control)  lights {}  raw {}",
+        "speed {}% (~{} rpm, {} control)  lights {}  raw {}",
         status.speed,
+        daemon::rpm_for_percent(status.speed),
         status.controller(),
         if status.light & 0x80 != 0 {
             "off"
