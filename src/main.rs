@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use daemon::Daemon;
+use daemon::{Daemon, percent_for_rpm};
 use pad::Pad;
 
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -27,6 +27,7 @@ usage: coolingpad <command>
 commands:
   status              read the pad's speed, control source and lighting
   speed <0-100>       take software control and set the fan speed
+  rpm <n>             same, in rpm as shown on the pad's display
   release             hand speed control back to the pad's roller
   daemon [--dry-run] [--interval <secs>]
                       drive the fan from a CPU/GPU temperature curve
@@ -58,6 +59,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", describe(&Pad::open()?.set_speed(pct)?));
         }
         ["release"] => println!("{}", describe(&Pad::open()?.release()?)),
+        ["rpm", rpm] => {
+            let rpm: u16 = rpm.parse().map_err(|_| format!("bad rpm {rpm}"))?;
+            println!("{}", describe(&Pad::open()?.set_speed(percent_for_rpm(rpm))?));
+        }
         ["daemon", rest @ ..] => {
             let (mut dry_run, mut interval) = (false, 2.0);
             let mut iter = rest.iter();

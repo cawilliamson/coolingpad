@@ -8,11 +8,16 @@ beyond `rustc` and read/write access to the pad's `/dev/hidraw*` node.
 cargo build --release
 ./target/release/coolingpad status          # speed, control source, lighting
 ./target/release/coolingpad speed 100       # take software control, fan to 100 %
-./target/release/coolingpad speed 0         # fan off
+./target/release/coolingpad rpm 600         # same, in rpm as the pad's display shows
 ./target/release/coolingpad release         # hand speed control back to the roller
 ./target/release/coolingpad daemon --dry-run
 ./target/release/coolingpad daemon --interval 2
 ```
+
+`status` prints an estimated rpm. The estimate comes from a measured fit: 12 % is
+600 rpm and 100 % is 2800 rpm on this pad, i.e. `rpm = 25 * percent + 300`. Upstream's
+50 % -> 1550 rpm sits on the same line. Unverified between those points, and the
+300 rpm offset means 0 % still turns the fan.
 
 `daemon` drives the fan from the hottest of the `k10temp` (CPU) and `amdgpu` (GPU)
 hwmon sensors using the curve in `src/daemon.rs`, with smoothing and a deadband so

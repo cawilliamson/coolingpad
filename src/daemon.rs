@@ -37,7 +37,9 @@ pub fn rpm_for_percent(percent: u8) -> u16 {
 }
 
 pub fn percent_for_rpm(rpm: u16) -> u8 {
-    ((f32::from(rpm) - RPM_AT_ZERO) / RPM_PER_PERCENT).clamp(0.0, 100.0).round() as u8
+    ((f32::from(rpm) - RPM_AT_ZERO) / RPM_PER_PERCENT)
+        .clamp(0.0, 100.0)
+        .round() as u8
 }
 
 pub struct Daemon {
