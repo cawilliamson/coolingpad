@@ -68,10 +68,7 @@ impl Sensors {
                 return reading;
             }
         }
-        let reading = self
-            .nvidia_smi
-            .as_deref()
-            .and_then(|smi| query_smi(smi));
+        let reading = self.nvidia_smi.as_deref().and_then(|smi| query_smi(smi));
         self.nvidia = Some((Instant::now(), reading));
         reading
     }

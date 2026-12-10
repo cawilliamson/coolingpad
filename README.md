@@ -1,8 +1,21 @@
 # coolingpad
 
-Fan control for the llano V12 Ultra cooling pad (`374a:b101`, "HOLTEK USB-HID AP")
-from Linux, without the vendor's Windows-only Myth.Cool app. No dependencies
-beyond `rustc` and read/write access to the pad's `/dev/hidraw*` node.
+Fan control for the **llano V12 Ultra** laptop cooling pad (`374a:b101`, "HOLTEK
+USB-HID AP") on Linux, without the vendor's Windows-only Myth.Cool app.
+
+It runs a fan curve driven by the machine's own temperature sensors — the CPU package,
+the integrated GPU, and a discrete NVIDIA card — and takes software control of the
+pad's fan. There is no config file and no dependency beyond `rustc`: the curve and its
+smoothing live in `src/daemon.rs`.
+
+## Requirements
+
+- Linux with hidraw, and read/write access to the pad's `/dev/hidraw*` node (see
+  [Access](#access))
+- Rust 1.85 or newer to build
+- optionally `nvidia-smi`, for a discrete GPU's temperature
+
+## Usage
 
 ```bash
 cargo build --release
@@ -11,22 +24,20 @@ cargo build --release
 ./target/release/coolingpad status       # read the pad, no writes
 ```
 
-The daemon drives the fan from the hottest of the `k10temp` (CPU) and `amdgpu` (GPU)
-hwmon sensors, plus `nvidia-smi` for a discrete card (no hwmon node; polled at most
-every 10 s so it doesn't keep waking the GPU). The curve is in `src/daemon.rs`. The curve runs from 100 rpm at 55 °C
-to 2800 rpm at 95 °C, weighted towards quiet. Three things keep it from reacting to
-noise: the temperature is smoothed with a 45 s time constant rising and 20 s falling,
-the resulting target is slew-limited to 100 rpm/s, and falls smaller than 200 rpm are
-ignored. A one-second spike moves the fan by a couple of hundred rpm at most. It takes
-software control of the pad and hands it back on SIGINT/SIGTERM, so stopping it returns
-the pad to its roller.
+The daemon drives the fan from the hottest readable sensor. The curve runs from
+100 rpm at 55 °C to 2800 rpm at 95 °C, weighted towards quiet. Three things keep it
+from reacting to noise: the temperature is smoothed with a 45 s time constant rising
+and 20 s falling, the resulting target is slew-limited to 100 rpm/s, and falls smaller
+than 200 rpm are ignored. A one-second spike moves the fan by a couple of hundred rpm
+at most.
 
-On NixOS this is deployed by the `coolingpad` aspect in `~/.dotfiles`: a udev rule
-creates a stable `/dev/coolingpad` symlink and wants `coolingpad.service` when the pad
-appears, and the unit's `BindsTo=dev-coolingpad.device` stops it when the pad goes
-away. The source is pinned there with `tack` (`tack update coolingpad` after
-committing here). `contrib/coolingpad.service` is the plain systemd-unit equivalent
-for anything else.
+The discrete GPU is polled through `nvidia-smi` at most every 10 s, since the call
+wakes the card. The daemon takes software control of the pad and hands it back on
+SIGINT/SIGTERM, so stopping it returns the pad to its roller.
+
+`contrib/coolingpad.service` is a systemd unit. The author deploys it from a NixOS
+config that adds a `/dev/coolingpad` symlink and a `BindsTo=dev-coolingpad.device`
+so the unit follows the pad across plug and unplug; the plain unit here does not.
 
 `status` prints an estimated rpm. The estimate comes from a measured fit: 12 % is
 600 rpm and 100 % is 2800 rpm on this pad, i.e. `rpm = 25 * percent + 300`. Upstream's
@@ -49,7 +60,7 @@ byte 7 is the bitwise NOT of bytes 0-6. The kernel strips the leading report-ID 
 for a device without report IDs, so the ioctl buffer is 9 bytes with a zero prefix.
 
 | Direction | Bytes | Meaning |
-|---|---|---|
+| --- | --- | --- |
 | SET_FEATURE | `ctl speed on_off light 04 00 ff cks` | Set state |
 | SET_FEATURE | `80 00 00 00 00 00 00 7f` | Request status; a GET_FEATURE then returns it |
 | GET_FEATURE | `st speed on_off light 04 00 ff cks` | Status |
@@ -67,3 +78,9 @@ reliable indicator on its own.
 Protocol worked out by [stiege/llano-v12-linux](https://github.com/stiege/llano-v12-linux)
 from a USB capture of the vendor app plus a disassembly of its `SetLapFanParam`
 builder. This crate is an independent reimplementation.
+
+## Caveats
+
+Tested against one pad, on one machine, reporting version `V1626154887`. The percent
+to rpm fit is measured at two points and interpolated, and the lighting bytes are only
+partly decoded — nothing here sets them.
