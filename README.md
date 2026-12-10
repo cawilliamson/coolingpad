@@ -12,9 +12,13 @@ cargo build --release
 ```
 
 The daemon drives the fan from the hottest of the `k10temp` (CPU) and `amdgpu` (GPU)
-hwmon sensors using the curve in `src/daemon.rs`, with smoothing and a deadband so it
-doesn't hunt. It takes software control of the pad and hands it back on
-SIGINT/SIGTERM, so stopping it returns the pad to its roller.
+hwmon sensors using the curve in `src/daemon.rs`. The curve runs from 100 rpm at 55 °C
+to 2800 rpm at 95 °C, weighted towards quiet. Three things keep it from reacting to
+noise: the temperature is smoothed with a 45 s time constant rising and 20 s falling,
+the resulting target is slew-limited to 100 rpm/s, and falls smaller than 200 rpm are
+ignored. A one-second spike moves the fan by a couple of hundred rpm at most. It takes
+software control of the pad and hands it back on SIGINT/SIGTERM, so stopping it returns
+the pad to its roller.
 
 On NixOS this is deployed by the `coolingpad` aspect in `~/.dotfiles`: a udev rule
 creates a stable `/dev/coolingpad` symlink and wants `coolingpad.service` when the pad
