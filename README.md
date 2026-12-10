@@ -6,22 +6,27 @@ beyond `rustc` and read/write access to the pad's `/dev/hidraw*` node.
 
 ```bash
 cargo build --release
-./target/release/coolingpad status          # speed, control source, lighting
-./target/release/coolingpad speed 100       # take software control, fan to 100 %
-./target/release/coolingpad rpm 600         # same, in rpm as the pad's display shows
-./target/release/coolingpad release         # hand speed control back to the roller
-./target/release/coolingpad daemon --dry-run
-./target/release/coolingpad daemon --interval 2
+./target/release/coolingpad              # run the fan curve
+./target/release/coolingpad --dry-run    # log the curve without touching the pad
+./target/release/coolingpad status       # read the pad, no writes
+```
+
+The daemon drives the fan from the hottest of the `k10temp` (CPU) and `amdgpu` (GPU)
+hwmon sensors using the curve in `src/daemon.rs`, with smoothing and a deadband so it
+doesn't hunt. It takes software control of the pad and hands it back on
+SIGINT/SIGTERM, so stopping it returns the pad to its roller.
+
+Install it as a user service:
+
+```bash
+cp contrib/coolingpad.service ~/.config/systemd/user/
+systemctl --user enable --now coolingpad
 ```
 
 `status` prints an estimated rpm. The estimate comes from a measured fit: 12 % is
 600 rpm and 100 % is 2800 rpm on this pad, i.e. `rpm = 25 * percent + 300`. Upstream's
 50 % -> 1550 rpm sits on the same line. Unverified between those points, and the
 300 rpm offset means 0 % still turns the fan.
-
-`daemon` drives the fan from the hottest of the `k10temp` (CPU) and `amdgpu` (GPU)
-hwmon sensors using the curve in `src/daemon.rs`, with smoothing and a deadband so
-it doesn't hunt. It hands control back to the pad on SIGINT/SIGTERM.
 
 ## Access
 
