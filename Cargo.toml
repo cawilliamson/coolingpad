@@ -1,0 +1,7 @@
+[package]
+name = "coolingpad"
+version = "0.1.0"
+edition = "2024"
+description = "Fan control for the llano V12 Ultra cooling pad (HOLTEK 374a:b101) over Linux hidraw"
+
+[dependencies]
