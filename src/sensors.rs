@@ -114,10 +114,10 @@ impl Sensors {
     }
 
     fn nvidia(&mut self) -> Option<(f32, f32)> {
-        if let Some((read_at, reading)) = self.nvidia {
-            if read_at.elapsed() < NVIDIA_INTERVAL {
-                return reading;
-            }
+        if let Some((read_at, reading)) = self.nvidia
+            && read_at.elapsed() < NVIDIA_INTERVAL
+        {
+            return reading;
         }
         let reading = self.nvidia_smi.as_deref().and_then(query_smi);
         self.nvidia = Some((Instant::now(), reading));
