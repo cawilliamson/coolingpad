@@ -10,7 +10,7 @@
 //! the part the pad actually helps, and gets the full range.
 
 use std::collections::HashMap;
-use std::io;
+use std::io::{self, Write};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -27,21 +27,22 @@ const RPM_AT_ZERO: f32 = 300.0;
 
 /// (fraction of the component's thermal limit, fan rpm) control points, linearly
 /// interpolated and clamped at the ends. 1.0 is the point the silicon throttles at.
-const CPU_CURVE: [(f32, u16); 5] = [
-    (0.55, 100),
-    (0.70, 600),
-    (0.80, 1000),
-    (0.90, 1400),
-    (1.00, 1800),
-];
+/// Comfort ceiling: the fan stays at or below this unless a component is within
+/// `EMERGENCY_FRACTION` of the point it throttles at.
+const COMFORT_CURVE: [(f32, u16); 4] = [(0.55, 100), (0.70, 600), (0.85, 1000), (1.00, 1200)];
 
-const GPU_CURVE: [(f32, u16); 5] = [
-    (0.55, 100),
-    (0.70, 600),
-    (0.80, 1200),
-    (0.90, 2000),
-    (1.00, 2800),
-];
+/// Beyond the comfort ceiling, only for components the pad can actually cool. The
+/// curve starts where the comfort ceiling ends, so the breach is a continuation rather
+/// than a step.
+const EMERGENCY_CURVE: [(f32, u16); 2] = [(0.95, 1200), (1.00, 2800)];
+
+/// Fraction of its thermal limit at which a component is treated as going south.
+const EMERGENCY_FRACTION: f32 = 0.95;
+
+/// Sources allowed to breach the comfort ceiling. The CPU is excluded on purpose: it
+/// parks at its Tjmax under any sustained all-core load, and the pad moves very little
+/// air through its heatsink, so its limit is normal rather than an emergency.
+const EMERGENCY_SOURCES: [&str; 2] = ["igpu", "dgpu"];
 
 /// Smoothing time constants in seconds. Rising is deliberately much slower than
 /// falling, so a brief spike is averaged away while a real drop is followed promptly.
@@ -67,12 +68,17 @@ pub fn percent_for_rpm(rpm: u16) -> u8 {
         .round() as u8
 }
 
-fn curve_for(source: &str) -> &'static [(f32, u16)] {
-    if source == "cpu" {
-        &CPU_CURVE
-    } else {
-        &GPU_CURVE
+/// The fan speed asked for by one component at the given fraction of its limit.
+///
+/// The comfort ceiling applies to everything. Components in `EMERGENCY_SOURCES` may
+/// go past it once the smoothed load reaches `EMERGENCY_FRACTION`; the 45 s smoothing
+/// is what makes that a sustained condition rather than a spike.
+fn target_rpm(source: &str, load: f32) -> u16 {
+    let comfort = interpolate(&COMFORT_CURVE, load);
+    if EMERGENCY_SOURCES.contains(&source) && load >= EMERGENCY_FRACTION {
+        return comfort.max(interpolate(&EMERGENCY_CURVE, load));
     }
+    comfort
 }
 
 pub struct Daemon {
@@ -114,7 +120,7 @@ impl Daemon {
                 let weight = 1.0 - (-elapsed / tau).exp();
                 let load = previous.map_or(raw, |previous| previous + weight * (raw - previous));
                 smoothed.insert(reading.source, load);
-                wanted = wanted.max(target_rpm(curve_for(reading.source), load));
+                wanted = wanted.max(target_rpm(reading.source, load));
                 trace.push_str(&format!("{} {:.2}->{:.2} ", reading.source, raw, load));
             }
 
@@ -133,7 +139,8 @@ impl Daemon {
             let percent = percent_for_rpm(target);
 
             if self.dry_run {
-                println!("{trace}-> {target} rpm ({percent} %)");
+                // a closed pipe (`--dry-run | head`) is not an error worth a panic
+                let _ = writeln!(io::stdout(), "{trace}-> {target} rpm ({percent} %)");
                 current = Some(target);
                 sleep(self.poll);
                 continue;
@@ -175,7 +182,7 @@ impl Daemon {
     }
 }
 
-fn target_rpm(curve: &[(f32, u16)], load: f32) -> u16 {
+fn interpolate(curve: &[(f32, u16)], load: f32) -> u16 {
     let (first, last) = (curve[0], curve[curve.len() - 1]);
     if load <= first.0 {
         return first.1;
