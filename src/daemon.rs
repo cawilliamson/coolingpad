@@ -61,7 +61,7 @@ pub struct Daemon {
 
 impl Daemon {
     pub fn run(&self, stop: &dyn Fn() -> bool) -> io::Result<()> {
-        let sensors = Sensors::discover()?;
+        let mut sensors = Sensors::discover()?;
         let mut pad: Option<Pad> = None;
         let mut smoothed: Option<f32> = None;
         let mut current: Option<u16> = None;

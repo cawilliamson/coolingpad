@@ -12,7 +12,8 @@ cargo build --release
 ```
 
 The daemon drives the fan from the hottest of the `k10temp` (CPU) and `amdgpu` (GPU)
-hwmon sensors using the curve in `src/daemon.rs`. The curve runs from 100 rpm at 55 °C
+hwmon sensors, plus `nvidia-smi` for a discrete card (no hwmon node; polled at most
+every 10 s so it doesn't keep waking the GPU). The curve is in `src/daemon.rs`. The curve runs from 100 rpm at 55 °C
 to 2800 rpm at 95 °C, weighted towards quiet. Three things keep it from reacting to
 noise: the temperature is smoothed with a 45 s time constant rising and 20 s falling,
 the resulting target is slew-limited to 100 rpm/s, and falls smaller than 200 rpm are
