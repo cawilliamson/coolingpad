@@ -16,12 +16,12 @@ hwmon sensors using the curve in `src/daemon.rs`, with smoothing and a deadband 
 doesn't hunt. It takes software control of the pad and hands it back on
 SIGINT/SIGTERM, so stopping it returns the pad to its roller.
 
-Install it as a user service:
-
-```bash
-cp contrib/coolingpad.service ~/.config/systemd/user/
-systemctl --user enable --now coolingpad
-```
+On NixOS this is deployed by the `coolingpad` aspect in `~/.dotfiles`: a udev rule
+creates a stable `/dev/coolingpad` symlink and wants `coolingpad.service` when the pad
+appears, and the unit's `BindsTo=dev-coolingpad.device` stops it when the pad goes
+away. The source is pinned there with `tack` (`tack update coolingpad` after
+committing here). `contrib/coolingpad.service` is the plain systemd-unit equivalent
+for anything else.
 
 `status` prints an estimated rpm. The estimate comes from a measured fit: 12 % is
 600 rpm and 100 % is 2800 rpm on this pad, i.e. `rpm = 25 * percent + 300`. Upstream's
